@@ -135,6 +135,11 @@ func validateTopLevelFields(input BuildInput, fee FeeInput) error {
 	if err := assertDecimalAmountString(fee.PartnerFeePercent, "fee.partnerFeePercent"); err != nil {
 		return err
 	}
+	if fee.PartnerShare != nil {
+		if _, err := parsePartnerShare(*fee.PartnerShare); err != nil {
+			return err
+		}
+	}
 	if err := assertHexBytes(input.Permit, "permit"); err != nil {
 		return err
 	}
