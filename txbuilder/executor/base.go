@@ -29,19 +29,27 @@ func buildExecutorRoute(input resolved.ExecutorBytecodeBuildInput) executorRoute
 }
 
 func getOrderedLegs(input resolved.ExecutorBytecodeBuildInput) ([]orderedExecutorLeg, error) {
-	routePositions := resolved.WalkRoutePlan(input.RoutePlan)
+	return orderLegs(resolved.WalkRoutePlan(input.RoutePlan), input.ResolvedLegs)
+}
+
+// orderLegs pairs every route position the encoder emits with its resolved
+// leg, in the order of the positions.
+func orderLegs(
+	routePositions []resolved.RoutePlanExchange,
+	resolvedLegs []resolved.ResolvedLeg,
+) ([]orderedExecutorLeg, error) {
 	routeKeys := make(map[string]struct{}, len(routePositions))
 	for _, routePosition := range routePositions {
 		routeKeys[resolved.RoutePlanExchangeKey(routePosition)] = struct{}{}
 	}
 
-	resolvedLegByKey := make(map[string]resolved.ResolvedLeg, len(input.ResolvedLegs))
+	resolvedLegByKey := make(map[string]resolved.ResolvedLeg, len(resolvedLegs))
 	duplicateKeys := make([]string, 0)
 	duplicateSeen := make(map[string]struct{})
 	extraKeys := make([]string, 0)
 	extraSeen := make(map[string]struct{})
 
-	for _, resolvedLeg := range input.ResolvedLegs {
+	for _, resolvedLeg := range resolvedLegs {
 		key := resolved.ResolvedLegRoutePositionKey(resolvedLeg)
 		if _, ok := resolvedLegByKey[key]; ok {
 			if _, seen := duplicateSeen[key]; !seen {

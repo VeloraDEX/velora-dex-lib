@@ -48,11 +48,16 @@ func validateBuildInput(input BuildInput, deps BuildDeps) (validatedBuildInput, 
 	if err := assertNoDuplicateResolvedLegs(resolvedLegs); err != nil {
 		return validatedBuildInput{}, err
 	}
-	if err := assertRoutePlanLegCount(routePlan, len(resolvedLegs)); err != nil {
+	// One leg per exchange the encoder emits: every exchange of the route
+	// plan, except that a swap merged across routes is encoded once.
+	routeExchanges, err := EncodingRouteExchanges(routePlan)
+	if err != nil {
+		return validatedBuildInput{}, err
+	}
+	if err := assertRoutePlanLegCount(len(routeExchanges), len(resolvedLegs)); err != nil {
 		return validatedBuildInput{}, err
 	}
 
-	routeExchanges := WalkRoutePlan(routePlan)
 	routeKeys := make(map[string]struct{}, len(routeExchanges))
 	for _, routeExchange := range routeExchanges {
 		routeKeys[RoutePlanExchangeKey(routeExchange)] = struct{}{}
@@ -162,27 +167,40 @@ func validateRoutePlan(routePlan RoutePlan) error {
 	for routeIndex, route := range routePlan.Routes {
 		for swapIndex, swap := range route.Swaps {
 			swapPrefix := fmt.Sprintf("routePlan.routes[%d].swaps[%d]", routeIndex, swapIndex)
-			if err := assertLowercaseAddress(swap.SrcToken, swapPrefix+".srcToken"); err != nil {
+			if err := validateRoutePlanSwap(swap, swapPrefix); err != nil {
 				return err
 			}
-			if err := assertLowercaseAddress(swap.DestToken, swapPrefix+".destToken"); err != nil {
-				return err
-			}
-			if err := assertDecimalAmountString(swap.SrcAmount, swapPrefix+".srcAmount"); err != nil {
-				return err
-			}
-			if err := assertDecimalAmountString(swap.DestAmount, swapPrefix+".destAmount"); err != nil {
-				return err
-			}
-			for swapExchangeIndex, swapExchange := range swap.SwapExchanges {
-				exchangePrefix := fmt.Sprintf("%s.swapExchanges[%d]", swapPrefix, swapExchangeIndex)
-				if err := assertDecimalAmountString(swapExchange.SrcAmount, exchangePrefix+".srcAmount"); err != nil {
-					return err
-				}
-				if err := assertDecimalAmountString(swapExchange.DestAmount, exchangePrefix+".destAmount"); err != nil {
-					return err
-				}
-			}
+		}
+	}
+	for swapIndex, swap := range routePlan.MergedSwaps {
+		swapPrefix := fmt.Sprintf("routePlan.mergedSwaps[%d]", swapIndex)
+		if err := validateRoutePlanSwap(swap, swapPrefix); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRoutePlanSwap(swap RoutePlanSwap, swapPrefix string) error {
+	if err := assertLowercaseAddress(swap.SrcToken, swapPrefix+".srcToken"); err != nil {
+		return err
+	}
+	if err := assertLowercaseAddress(swap.DestToken, swapPrefix+".destToken"); err != nil {
+		return err
+	}
+	if err := assertDecimalAmountString(swap.SrcAmount, swapPrefix+".srcAmount"); err != nil {
+		return err
+	}
+	if err := assertDecimalAmountString(swap.DestAmount, swapPrefix+".destAmount"); err != nil {
+		return err
+	}
+	for swapExchangeIndex, swapExchange := range swap.SwapExchanges {
+		exchangePrefix := fmt.Sprintf("%s.swapExchanges[%d]", swapPrefix, swapExchangeIndex)
+		if err := assertDecimalAmountString(swapExchange.SrcAmount, exchangePrefix+".srcAmount"); err != nil {
+			return err
+		}
+		if err := assertDecimalAmountString(swapExchange.DestAmount, exchangePrefix+".destAmount"); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -303,8 +321,7 @@ func assertNoDuplicateResolvedLegs(resolvedLegs []ResolvedLeg) error {
 	return nil
 }
 
-func assertRoutePlanLegCount(routePlan RoutePlan, actualLegCount int) error {
-	expectedLegCount := GetRoutePlanLegCount(routePlan)
+func assertRoutePlanLegCount(expectedLegCount int, actualLegCount int) error {
 	if actualLegCount != expectedLegCount {
 		return fmt.Errorf(
 			"route-plan leg count mismatch: expected %d, got %d",

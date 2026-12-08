@@ -52,6 +52,11 @@ func buildGenericInput(ctx context.Context, req BuildRequest, deps Deps) (resolv
 		return resolved.BuildInput{}, err
 	}
 
+	encodingRoutes, err := resolved.BuildEncodingRoutes(routePlan)
+	if err != nil {
+		return resolved.BuildInput{}, err
+	}
+
 	executorType, err := DetectExecutor(req.PriceRoute)
 	if err != nil {
 		return resolved.BuildInput{}, err
@@ -88,7 +93,7 @@ func buildGenericInput(ctx context.Context, req BuildRequest, deps Deps) (resolv
 
 	resolvedLegs, wethPlan, err := buildResolvedWethPlan(wethPlanContext{
 		ctx:                       ctx,
-		routePlan:                 routePlan,
+		encodingRoutes:            encodingRoutes,
 		side:                      req.PriceRoute.Side,
 		wrappedNativeTokenAddress: encodingContext.WrappedNativeTokenAddress,
 		provider:                  deps.WethProvider,
@@ -218,16 +223,21 @@ func buildResolvedLegs(
 	executorType resolved.ExecutorType,
 	executorAddress resolved.Address,
 ) ([]resolvedLegWithWeth, error) {
-	routePositions := resolved.WalkRoutePlan(routePlan)
-	legs := make([]resolvedLegWithWeth, 0, len(routePositions))
+	// One leg per exchange the encoder emits: BestRoute order, except that a
+	// swap merged across routes is resolved once, from MergedSwaps.
+	encodedExchanges, err := encodedExchangesOf(req.PriceRoute, routePlan)
+	if err != nil {
+		return nil, err
+	}
+	legs := make([]resolvedLegWithWeth, 0, len(encodedExchanges))
 
-	for _, routePosition := range routePositions {
-		routeIndex := routePosition.RouteIndex
-		swapIndex := routePosition.SwapIndex
-		swapExchangeIndex := routePosition.SwapExchangeIndex
-		swap := req.PriceRoute.BestRoute[routeIndex].Swaps[swapIndex]
-		swapExchange := swap.SwapExchanges[swapExchangeIndex]
-		key := resolved.RoutePlanExchangeKey(routePosition)
+	for _, exchange := range encodedExchanges {
+		routeIndex := exchange.routeIndex
+		swapIndex := exchange.swapIndex
+		swapExchangeIndex := exchange.swapExchangeIndex
+		swap := exchange.swap
+		swapExchange := exchange.swapExchange
+		key := exchange.key()
 
 		primary, err := buildSingleExchangeParam(
 			ctx,
