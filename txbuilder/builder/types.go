@@ -63,6 +63,12 @@ type PriceRoute struct {
 	DestUSD        *string                `json:"destUSD,omitempty"`
 	BestRoute      []PriceRouteRoute      `json:"bestRoute"`
 
+	// MergedSwaps holds the swaps several routes of BestRoute share, each
+	// with the amounts of all those routes summed. The routes refer to one
+	// by trading the same token pair with IsMergedSwap set; the encoder then
+	// runs the swap once for all of them instead of once per route.
+	MergedSwaps []PriceRouteSwap `json:"mergedSwaps,omitempty"`
+
 	// Pointers throughout: a zero is meaningful for every one of these
 	// (0-decimal tokens exist, partnerFee is 0 on most trades, and
 	// maxImpactReached is usually false), so a value type with omitempty
@@ -100,6 +106,10 @@ type PriceRouteSwap struct {
 
 	SrcDecimals  *int `json:"srcDecimals,omitempty"`
 	DestDecimals *int `json:"destDecimals,omitempty"`
+
+	// IsMergedSwap marks a swap pricing merged across routes; its exchanges
+	// and amounts are the ones in PriceRoute.MergedSwaps.
+	IsMergedSwap bool `json:"isMergedSwap,omitempty"`
 }
 
 type PriceRouteSwapExchange struct {

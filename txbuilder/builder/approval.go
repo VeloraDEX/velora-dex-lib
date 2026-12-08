@@ -21,20 +21,24 @@ func buildDexExchangeApprovalRequests(
 	routePlan resolved.RoutePlan,
 	resolvedLegs []resolved.ResolvedLeg,
 ) ([]routedApprovalRequest, error) {
+	encodedExchanges, err := encodedExchangesOf(priceRoute, routePlan)
+	if err != nil {
+		return nil, err
+	}
+
 	legByKey := make(map[string]resolved.ResolvedLeg, len(resolvedLegs))
 	for _, leg := range resolvedLegs {
 		legByKey[resolved.ResolvedLegRoutePositionKey(leg)] = leg
 	}
 
-	routePositions := resolved.WalkRoutePlan(routePlan)
 	requests := make([]routedApprovalRequest, 0)
-	for _, routePosition := range routePositions {
-		key := resolved.RoutePlanExchangeKey(routePosition)
+	for _, exchange := range encodedExchanges {
+		key := exchange.key()
 		leg, ok := legByKey[key]
 		if !ok {
 			return nil, fmt.Errorf("missing resolved leg for route position %s", key)
 		}
-		swap := priceRoute.BestRoute[routePosition.RouteIndex].Swaps[routePosition.SwapIndex]
+		swap := exchange.swap
 		if approval := getApprovalTokenAndTarget(swap, leg.ExchangeParam, context); approval != nil {
 			requests = append(requests, routedApprovalRequest{
 				routePositionKey: key,

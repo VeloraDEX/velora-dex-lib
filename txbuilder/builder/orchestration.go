@@ -244,7 +244,7 @@ func buildResolvedWethPlan(
 		return resolvedLegs, nil, nil
 	}
 	if srcAmountWethToDeposit.Cmp(destAmountWethToWithdraw) == 0 &&
-		!hasAnyRouteWithEthAndDifferentNeedWrapNative(ctxInput.routePlan, resolvedLegs, ctxInput.wrappedNativeTokenAddress) {
+		!hasAnyRouteWithEthAndDifferentNeedWrapNative(ctxInput.encodingRoutes, resolvedLegs, ctxInput.wrappedNativeTokenAddress) {
 		return resolvedLegs, nil, nil
 	}
 
@@ -265,14 +265,17 @@ func buildResolvedWethPlan(
 
 type wethPlanContext struct {
 	ctx                       context.Context
-	routePlan                 resolved.RoutePlan
+	encodingRoutes            []resolved.EncodingRoute
 	side                      resolved.Side
 	wrappedNativeTokenAddress resolved.Address
 	provider                  WethCallDataProvider
 }
 
+// hasAnyRouteWithEthAndDifferentNeedWrapNative walks the routes as the encoder
+// does: the routes that share a merged swap count as one route, and the
+// merged swap has a single set of legs.
 func hasAnyRouteWithEthAndDifferentNeedWrapNative(
-	routePlan resolved.RoutePlan,
+	encodingRoutes []resolved.EncodingRoute,
 	resolvedLegs []resolved.ResolvedLeg,
 	wrappedNativeTokenAddress resolved.Address,
 ) bool {
@@ -282,19 +285,25 @@ func hasAnyRouteWithEthAndDifferentNeedWrapNative(
 	}
 
 	weth := normalizeAddress(wrappedNativeTokenAddress)
-	for routeIndex, route := range routePlan.Routes {
+	for _, route := range encodingRoutes {
 		needWrapValues := make([]bool, 0)
-		for swapIndex, swap := range route.Swaps {
-			for swapExchangeIndex := range swap.SwapExchanges {
-				if !touchesNativeOrWrapped(swap, weth) {
+		for _, sequence := range route.Sequences() {
+			for _, encodingSwap := range sequence.Swaps {
+				if !touchesNativeOrWrapped(encodingSwap.Swap, weth) {
 					continue
 				}
-				key := resolved.RoutePositionKey(routeIndex, swapIndex, swapExchangeIndex)
-				leg, ok := legByKey[key]
-				if !ok {
-					continue
+				for swapExchangeIndex := range encodingSwap.Swap.SwapExchanges {
+					key := resolved.RoutePositionKey(
+						encodingSwap.RouteIndex,
+						encodingSwap.SwapIndex,
+						swapExchangeIndex,
+					)
+					leg, ok := legByKey[key]
+					if !ok {
+						continue
+					}
+					needWrapValues = append(needWrapValues, leg.ExchangeParam.NeedWrapNative.Value)
 				}
-				needWrapValues = append(needWrapValues, leg.ExchangeParam.NeedWrapNative.Value)
 			}
 		}
 		if hasMixedBools(needWrapValues) {
