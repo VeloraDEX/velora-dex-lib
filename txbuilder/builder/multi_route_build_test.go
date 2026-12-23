@@ -136,8 +136,10 @@ func mrNewRegistry() mrRegistry {
 	for index, dexKey := range []string{
 		"dexPlain", "dexMerged", "dexFallback", "dexShort", "dexLongFirst", "dexLongLast",
 	} {
+		// a repeated digit: an address no padding or length in the calldata
+		// can be mistaken for
 		registry[dexKey] = &mrEncoder{
-			target: resolved.Address("0x" + strings.Repeat("0", 39) + string("123456"[index])),
+			target: resolved.Address("0x" + strings.Repeat(string("123456"[index]), 40)),
 		}
 	}
 	return registry
