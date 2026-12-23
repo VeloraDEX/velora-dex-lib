@@ -46,11 +46,59 @@ custom `wethAddress`, `amountsPacked128`, `returnAmountPos` /
 `sendEthButSupportsInsertFromAmount`, `specialDexFlag` (whitelisted values),
 and `permit2Approval`.
 
-Known gap: revertable fallback groups (`SpecialDex = 0xff`) are not ported.
-The route input types do not model `fallback` swap-exchange alternatives, so
-any `fallback` field in route JSON is silently ignored and only the primary
-exchange is encoded — do not route fallback-carrying price routes through
-this module until that support lands.
+Revertable fallback groups (`SpecialDex = 0xff`) are encoded on Executor01
+and Executor02: a `fallback` on a swap exchange becomes the alternative that
+runs when the primary reverts.
+
+## Multi-Route Encoding
+
+Several routes of a megaswap can share a swap. Pricing marks the shared swaps
+with `isMergedSwap` and ships them, with the amounts of all the routes summed,
+in `priceRoute.mergedSwaps`; the executor then runs the swap once for all of
+them instead of once per route:
+
+```text
+bestRoute:  A -> B -> D            encoded as:  A -> B -+-> D
+            A -> B -> C -> D                            +-> C -> D
+```
+
+Executor02 has two encoders for this. `Executor02Builder` is the original
+one. `Executor02MultiRouteBuilder` also encodes merged swaps, produces the
+same bytes as the original on every other route, and is meant to replace it.
+`executor.NewFactory()` serves the original encoder wherever it can encode
+the route and the multi-route one only for routes with merged swaps, so
+picking up this version changes no bytecode on its own.
+
+To check the multi-route encoder against live traffic before switching to
+it, let the factory run both and report whether the executor bytecode
+matches:
+
+```go
+factory := executor.NewFactory(
+    executor.WithExecutor02Comparison(executor.Executor02ComparisonOptions{
+        // Optional: sample, or switch the comparison off at runtime.
+        ShouldCompare: func(resolved.ExecutorBytecodeBuildInput) bool {
+            return rand.Float64() < 0.1
+        },
+        OnComparison: func(c executor.Executor02BytecodeComparison) {
+            if !c.Match() {
+                log.Printf("executor02 encoders disagree: legacy=%s (%v) multiRoute=%s (%v)",
+                    c.Legacy, c.LegacyErr, c.MultiRoute, c.MultiRouteErr)
+            }
+        },
+    }),
+)
+```
+
+The comparison never changes what is served, and a failure of the shadow
+encoder or of the hooks cannot fail a build. Routes with merged swaps are not
+compared: only one encoder knows them. `c.Input` is the exact input both
+encoders received, which is enough to reproduce a mismatch offline with
+`executor.CompareExecutor02Bytecode`.
+
+`executor.WithExecutor02MultiRouteEncoding()` serves the multi-route encoder
+for every Executor02 route. Combined with the comparison, the original
+encoder becomes the shadow.
 
 ## Basic Usage
 

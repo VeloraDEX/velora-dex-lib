@@ -99,6 +99,9 @@ deps := builder.Deps{
 `EncodingContext` must match the request network and executor addresses. For
 `ExecutorWETH`, use the wrapped-native address.
 
+`executor.NewFactory()` takes options that choose the Executor02 encoder and
+compare the two it has; see "Multi-Route Encoding" in the README.
+
 For direct methods, `ExecutorFactory`,
 `EncodingContext.ExecutorsAddresses`,
 `EncodingContext.WrappedNativeTokenAddress`, `ApprovalChecker`, and
