@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"math"
+	"math/rand"
 	"reflect"
 	"strings"
 	"testing"
@@ -377,5 +379,46 @@ func TestBuildEncodingRoutesRejectsUnsupportedShapes(t *testing.T) {
 				t.Fatalf("BuildEncodingRoutes() error = %v, want %q", err, testCase.wantError)
 			}
 		})
+	}
+}
+
+// The first two splits are priced routes that left 1 bps of the fork's input
+// on the executor.
+func TestForkPercentsAddUpToTheWholeInput(t *testing.T) {
+	for _, test := range []struct{ routes, want []float64 }{
+		{[]float64{56, 30, 6, 2}, []float64{59.58, 31.91, 6.38, 2.13}},
+		{[]float64{48, 38, 4}, []float64{53.34, 42.22, 4.44}},
+		{[]float64{20, 20, 20}, []float64{33.34, 33.33, 33.33}},
+		{[]float64{16, 64}, []float64{20, 80}},
+		{[]float64{33.33, 33.33, 33.34}, []float64{33.33, 33.33, 33.34}},
+	} {
+		routes, total := make([]RoutePlanRoute, len(test.routes)), 0.0
+		for index, percent := range test.routes {
+			routes[index].Percent = percent
+			total += percent
+		}
+		if got := forkPercents(routes, total); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("forkPercents(%v) = %v, want %v", test.routes, got, test.want)
+		}
+	}
+
+	random := rand.New(rand.NewSource(1))
+	for range 100_000 {
+		routes, total := make([]RoutePlanRoute, 2+random.Intn(9)), 0.0
+		for index := range routes {
+			routes[index].Percent = float64(1+random.Intn(1_000)) / 100
+			total += routes[index].Percent
+		}
+		sum := 0
+		for _, percent := range forkPercents(routes, total) {
+			bps := math.Round(percent * 100)
+			if bps < 1 {
+				t.Fatalf("a branch of %v gets nothing", routes)
+			}
+			sum += int(bps)
+		}
+		if sum != 10_000 {
+			t.Fatalf("branches of %v add up to %d bps", routes, sum)
+		}
 	}
 }

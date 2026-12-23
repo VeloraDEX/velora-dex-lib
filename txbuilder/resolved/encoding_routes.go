@@ -2,6 +2,7 @@ package resolved
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -267,6 +268,31 @@ func countSharedSwaps(routes []RoutePlanRoute) (head, tail int) {
 	return head, tail
 }
 
+// forkPercents turns route percents, which are shares of the whole trade, into
+// shares of the fork's own input: [16%, 64%] -> [20%, 80%].
+//
+// They are encoded in bps and have to add up to 100% there: the executor swaps
+// no more than they add up to, and what is left of the fork's input stays on
+// it. So the largest branch takes what rounding leaves over.
+func forkPercents(routes []RoutePlanRoute, percentSum float64) []float64 {
+	bps := make([]float64, len(routes))
+	largest, left := 0, 10_000.0
+	for index, route := range routes {
+		bps[index] = math.Round((route.Percent / percentSum) * 100 * 100)
+		left -= bps[index]
+		if bps[index] > bps[largest] {
+			largest = index
+		}
+	}
+	bps[largest] += left
+
+	percents := make([]float64, len(bps))
+	for index := range bps {
+		percents[index] = bps[index] / 100
+	}
+	return percents
+}
+
 func buildMultiRoute(
 	routePlan RoutePlan,
 	routeIndexes []int,
@@ -332,6 +358,7 @@ func buildMultiRoute(
 	}
 
 	if hasFork {
+		percents := forkPercents(routes, percentSum)
 		branches := make([]ForkBranch, len(routes))
 		for index, route := range routes {
 			routeSwaps := route.Swaps[head : len(route.Swaps)-tail]
@@ -340,10 +367,7 @@ func buildMultiRoute(
 				swaps[offset] = newSwap(swap, routeIndexes[index], head+offset, -1)
 			}
 			branches[index] = ForkBranch{
-				// Route percents are shares of the whole trade; inside the
-				// fork they become shares of the fork's own input:
-				// [16%, 64%] -> [20%, 80%].
-				Percent:  (route.Percent / percentSum) * 100,
+				Percent:  percents[index],
 				Sequence: SwapSequence{Swaps: swaps},
 			}
 		}
