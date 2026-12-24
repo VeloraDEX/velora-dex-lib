@@ -131,6 +131,7 @@ func buildGenericInput(ctx context.Context, req BuildRequest, deps Deps) (resolv
 		IsCapSurplus:        resolveIsCapSurplus(req.IsCapSurplus),
 		IsSurplusToUser:     req.IsSurplusToUser,
 		IsDirectFeeTransfer: req.IsDirectFeeTransfer,
+		PartnerShare:        req.PartnerShare,
 	})
 	if err != nil {
 		return resolved.BuildInput{}, err
@@ -164,13 +165,14 @@ func buildGenericInput(ctx context.Context, req BuildRequest, deps Deps) (resolv
 }
 
 type publicFeeInput struct {
-	PartnerAddress      resolved.Address       `json:"partnerAddress"`
-	PartnerFeePercent   resolved.DecimalString `json:"partnerFeePercent"`
-	ReferrerAddress     *resolved.Address      `json:"referrerAddress,omitempty"`
-	TakeSurplus         bool                   `json:"takeSurplus"`
-	IsCapSurplus        bool                   `json:"isCapSurplus"`
-	IsSurplusToUser     bool                   `json:"isSurplusToUser"`
-	IsDirectFeeTransfer bool                   `json:"isDirectFeeTransfer"`
+	PartnerAddress      resolved.Address        `json:"partnerAddress"`
+	PartnerFeePercent   resolved.DecimalString  `json:"partnerFeePercent"`
+	ReferrerAddress     *resolved.Address       `json:"referrerAddress,omitempty"`
+	TakeSurplus         bool                    `json:"takeSurplus"`
+	IsCapSurplus        bool                    `json:"isCapSurplus"`
+	IsSurplusToUser     bool                    `json:"isSurplusToUser"`
+	IsDirectFeeTransfer bool                    `json:"isDirectFeeTransfer"`
+	PartnerShare        *resolved.DecimalString `json:"partnerShare,omitempty"`
 }
 
 func validateRequiredDeps(deps Deps) error {

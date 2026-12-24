@@ -40,7 +40,7 @@ func encodeGenericCalldata(
 		return "", err
 	}
 
-	partnerAndFee, err := BuildFeesV6(fee)
+	partnerAndFee, err := BuildFeesV6(fee, input.ContractMethod)
 	if err != nil {
 		return "", err
 	}

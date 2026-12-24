@@ -377,7 +377,7 @@ func assertDirectParamInputMatchesFixture(
 		IsCapSurplus:        resolveIsCapSurplus(req.IsCapSurplus),
 		IsSurplusToUser:     req.IsSurplusToUser,
 		IsDirectFeeTransfer: req.IsDirectFeeTransfer,
-	})
+	}, req.PriceRoute.ContractMethod)
 	if err != nil {
 		t.Fatalf("build expected partnerAndFee: %v", err)
 	}

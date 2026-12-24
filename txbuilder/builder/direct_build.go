@@ -54,7 +54,8 @@ func BuildDirect(ctx context.Context, req BuildRequest, deps Deps) (resolved.Dir
 		IsCapSurplus:        resolveIsCapSurplus(req.IsCapSurplus),
 		IsSurplusToUser:     req.IsSurplusToUser,
 		IsDirectFeeTransfer: req.IsDirectFeeTransfer,
-	})
+		PartnerShare:        req.PartnerShare,
+	}, req.PriceRoute.ContractMethod)
 	if err != nil {
 		return resolved.DirectBuildOutput{}, fmt.Errorf("build direct partnerAndFee: %w", err)
 	}

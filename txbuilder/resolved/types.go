@@ -116,6 +116,10 @@ type FeeInput struct {
 	IsSurplusToUser     bool          `json:"isSurplusToUser"`
 	IsDirectFeeTransfer bool          `json:"isDirectFeeTransfer"`
 	IsSkipBlacklist     bool          `json:"isSkipBlacklist"`
+	// PartnerShare is the partner's share of the fixed fee as a whole percent
+	// (0-100). It is encoded only for the Pro contract methods; nil keeps the
+	// contract default split (85% partner / 15% protocol).
+	PartnerShare *DecimalString `json:"partnerShare,omitempty"`
 }
 
 type TxObject struct {
