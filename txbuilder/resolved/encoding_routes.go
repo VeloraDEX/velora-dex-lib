@@ -44,6 +44,9 @@ type SwapSequence struct {
 	// sequence that ends its path: a whole route, the shared tail of a
 	// multi-route, or a branch of a fork (the fork measures the joint output).
 	FeedsNextSegment bool
+	// True when the calldata of the last swap has to carry the address of the
+	// token it delivers, for the fork around the sequence to find it there.
+	CarriesDestToken bool
 }
 
 type ForkBranch struct {
