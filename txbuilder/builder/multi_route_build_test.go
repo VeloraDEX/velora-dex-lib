@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,8 +29,9 @@ const (
 // mrEncoder is a dex that records what it was asked to encode and answers
 // with calldata nobody could mistake for another dex's.
 type mrEncoder struct {
-	target resolved.Address
-	calls  []builder.DexParamInput
+	target          resolved.Address
+	returnAmountPos *int
+	calls           []builder.DexParamInput
 }
 
 func (e *mrEncoder) NeedWrapNative(context.Context, builder.NeedWrapNativeInput) (bool, error) {
@@ -43,6 +45,7 @@ func (e *mrEncoder) GetDexParam(_ context.Context, input builder.DexParamInput) 
 		ExchangeData:        resolved.HexBytes("0x12345678" + strings.TrimPrefix(string(e.target), "0x")),
 		TargetExchange:      e.target,
 		DexFuncHasRecipient: true,
+		ReturnAmountPos:     e.returnAmountPos,
 	}, nil
 }
 
@@ -285,5 +288,59 @@ func TestPriceRouteKeepsMergedSwapsOnTheWire(t *testing.T) {
 	}
 	if !decoded.BestRoute[1].Swaps[0].IsMergedSwap || decoded.BestRoute[0].Swaps[0].IsMergedSwap {
 		t.Errorf("isMergedSwap did not survive a round trip: %s", encoded)
+	}
+}
+
+var mrForkStep = regexp.MustCompile(`0{40}[0-9a-f]{12}([0-9a-f]{4})000a000b`)
+
+// Routes that end in the same merged swap fork first, and the executor asks the
+// token at the position in the fork's step how much of it the branches bought.
+// Dexes that report their own output do not name that token, so the encoder has
+// to: position 0 made the executor spend an arbitrary amount in the merged swap.
+func TestBuildGenericForkPointsAtTheTokenItsBranchesBuy(t *testing.T) {
+	for name, returnAmountPos := range map[string]*int{
+		"branches report their output":  new(int),
+		"branches measure their output": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := mrRequest()
+			req.PriceRoute.BestRoute = []builder.PriceRouteRoute{
+				{Percent: 40, Swaps: []builder.PriceRouteSwap{
+					mrSwap(mrTokenA, mrTokenB, false, "dexShort", "400"),
+					mrSwap(mrTokenB, mrTokenD, true, "dexMerged", "400"),
+				}},
+				{Percent: 60, Swaps: []builder.PriceRouteSwap{
+					mrSwap(mrTokenA, mrTokenC, false, "dexLongFirst", "600"),
+					mrSwap(mrTokenC, mrTokenB, false, "dexLongLast", "600"),
+					mrSwap(mrTokenB, mrTokenD, true, "dexMerged", "600"),
+				}},
+			}
+			req.PriceRoute.MergedSwaps = []builder.PriceRouteSwap{
+				mrSwap(mrTokenB, mrTokenD, false, "dexMerged", "1000"),
+			}
+			registry := mrNewRegistry()
+			registry["dexShort"].returnAmountPos = returnAmountPos
+			registry["dexLongLast"].returnAmountPos = returnAmountPos
+
+			out, err := builder.BuildGeneric(context.Background(), req, mrDeps(registry, executor.NewFactory()))
+			if err != nil {
+				t.Fatalf("BuildGeneric() error = %v", err)
+			}
+
+			data := strings.TrimPrefix(string(out.TxObject.Data), "0x")
+			step := mrForkStep.FindStringSubmatchIndex(data)
+			if step == nil {
+				t.Fatal("no fork step in the calldata")
+			}
+			position, err := strconv.ParseInt(data[step[2]:step[3]], 16, 32)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// the position counts from the 32-byte word that ends with the token
+			token := data[step[1]:][(int(position)+40)*2:][:40]
+			if want := strings.TrimPrefix(string(mrTokenB), "0x"); token != want {
+				t.Errorf("the fork reads the balance of 0x%s, want 0x%s", token, want)
+			}
+		})
 	}
 }

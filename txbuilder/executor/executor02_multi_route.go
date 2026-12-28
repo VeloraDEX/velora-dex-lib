@@ -536,6 +536,7 @@ func (b Executor02MultiRouteBuilder) buildDexCallData(
 	exchangeParams []resolved.DexExchangeBuildParam,
 	exchangeParamIndex int,
 	dexFlag flag,
+	carryDestToken bool,
 ) (resolved.HexBytes, error) {
 	swap := encodingSwap.Swap
 	swapExchange := swap.SwapExchanges[swapExchangeIndex]
@@ -580,7 +581,7 @@ func (b Executor02MultiRouteBuilder) buildDexCallData(
 	if err != nil {
 		return "", err
 	}
-	if applyVerticalBranching || (checkDestTokenBalanceAfterSwap && !dontCheckBalanceAfterSwap) {
+	if carryDestToken || applyVerticalBranching || (checkDestTokenBalanceAfterSwap && !dontCheckBalanceAfterSwap) {
 		exchangeData, err = addTokenAddressToCallData(exchangeData, destTokenAddress)
 		if err != nil {
 			return "", err
@@ -1029,6 +1030,7 @@ func (b Executor02MultiRouteBuilder) buildSingleSwapExchangeCallData(
 		exchangeParams,
 		exchangeParamIndex,
 		flags.dexes[exchangeParamIndex],
+		sequence.CarriesDestToken && swapIndex == len(sequence.Swaps)-1,
 	)
 	if err != nil {
 		return "", err
@@ -1530,41 +1532,6 @@ func (b Executor02MultiRouteBuilder) buildSingleRouteCallData(
 			continue
 		}
 
-		branchesCallData := resolved.HexBytes("0x")
-		for _, branch := range segment.Branches {
-			state := newSequenceState()
-			branchCallData, err := b.buildSequenceCallData(
-				priceRoute,
-				routes,
-				branch.Sequence,
-				exchangeParams,
-				flags,
-				state,
-				maybeWethCallData,
-			)
-			if err != nil {
-				return "", err
-			}
-			wrapWasAddedInRoute = wrapWasAddedInRoute || state.wrapWasAdded()
-
-			branchCallData, err = b.addMultiSwapMetadata(
-				exchangeParams,
-				branchCallData,
-				branch.Percent,
-				branch.Sequence.Swaps[0],
-				notExistingExchangeParamIndex,
-				state.wrapWasAdded(),
-				false,
-			)
-			if err != nil {
-				return "", err
-			}
-			branchesCallData, err = concatHex(string(branchesCallData), string(branchCallData))
-			if err != nil {
-				return "", err
-			}
-		}
-
 		// every branch ends in the same token
 		firstBranch := segment.Branches[0].Sequence
 		forkDestToken := firstBranch.Swaps[len(firstBranch.Swaps)-1].Swap.DestToken
@@ -1572,6 +1539,31 @@ func (b Executor02MultiRouteBuilder) buildSingleRouteCallData(
 		if segmentIndex == len(route.Segments)-1 {
 			forkFlag = insertFromAmountDontCheckBalanceAfterSwap
 		}
+
+		buildBranches := func(carryDestToken bool) (resolved.HexBytes, error) {
+			branchesCallData, wrapWasAdded, err := b.buildForkBranchesCallData(
+				priceRoute,
+				routes,
+				segment.Branches,
+				exchangeParams,
+				flags,
+				maybeWethCallData,
+				carryDestToken,
+			)
+			wrapWasAddedInRoute = wrapWasAddedInRoute || wrapWasAdded
+			return branchesCallData, err
+		}
+		branchesCallData, err := buildBranches(false)
+		if err == nil && int(forkFlag)%3 == 2 &&
+			!strings.Contains(lowerHex(string(branchesCallData)), strip0x(lowerHex(string(forkDestToken)))) {
+			// A dex that reports its own output, or pays it in without naming the
+			// token, leaves the fork nothing to read the balance of.
+			branchesCallData, err = buildBranches(true)
+		}
+		if err != nil {
+			return "", err
+		}
+
 		forkCallData, err := b.buildForkCallData(forkDestToken, branchesCallData, forkFlag)
 		if err != nil {
 			return "", err
@@ -1595,6 +1587,57 @@ func (b Executor02MultiRouteBuilder) buildSingleRouteCallData(
 	}
 
 	return callData, nil
+}
+
+// buildForkBranchesCallData encodes the branches of a fork one after another.
+// It also reports whether any of them wrapped the native token.
+func (b Executor02MultiRouteBuilder) buildForkBranchesCallData(
+	priceRoute executorRoute,
+	routes []resolved.EncodingRoute,
+	branches []resolved.ForkBranch,
+	exchangeParams []resolved.DexExchangeBuildParam,
+	flags executor02Flags,
+	maybeWethCallData *resolved.WethPlan,
+	carryDestToken bool,
+) (resolved.HexBytes, bool, error) {
+	wrapWasAdded := false
+	branchesCallData := resolved.HexBytes("0x")
+	for _, branch := range branches {
+		sequence := branch.Sequence
+		sequence.CarriesDestToken = carryDestToken
+		state := newSequenceState()
+		branchCallData, err := b.buildSequenceCallData(
+			priceRoute,
+			routes,
+			sequence,
+			exchangeParams,
+			flags,
+			state,
+			maybeWethCallData,
+		)
+		if err != nil {
+			return "", false, err
+		}
+		wrapWasAdded = wrapWasAdded || state.wrapWasAdded()
+
+		branchCallData, err = b.addMultiSwapMetadata(
+			exchangeParams,
+			branchCallData,
+			branch.Percent,
+			sequence.Swaps[0],
+			notExistingExchangeParamIndex,
+			state.wrapWasAdded(),
+			false,
+		)
+		if err != nil {
+			return "", false, err
+		}
+		branchesCallData, err = concatHex(string(branchesCallData), string(branchCallData))
+		if err != nil {
+			return "", false, err
+		}
+	}
+	return branchesCallData, wrapWasAdded, nil
 }
 
 // addMultiSwapMetadata prefixes a branch of a vertical split (an exchange of
@@ -1783,6 +1826,11 @@ func (b Executor02MultiRouteBuilder) buildForkCallData(
 		strip0x(string(data)),
 		strip0x(lowerHex(string(destToken))),
 	)
+	// The executor asks this token for the output of the fork: a position that
+	// points elsewhere makes it spend an arbitrary amount in the next swap.
+	if destTokenAddrIndex < 0 && int(dexFlag)%3 == 2 {
+		return "", fmt.Errorf("fork output token %s not found in the calldata of its branches", destToken)
+	}
 	destTokenPos := destTokenAddrIndex/2 - 40
 	if destTokenPos < 0 {
 		destTokenPos = 0
