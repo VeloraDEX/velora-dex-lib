@@ -33,6 +33,11 @@ func BuildTransactionFromResolved(input BuildInput, deps BuildDeps) (out BuildOu
 		return
 	}
 
+	if input.ExecutorType != Executor02 && HasMergedSwaps(validated.routePlan) {
+		err = fmt.Errorf("merged swaps are only supported on Executor02, got %s", input.ExecutorType)
+		return
+	}
+
 	bytecodeBuilder, berr := deps.ExecutorBytecodeBuilderFactory.CreateExecutorBytecodeBuilder(
 		input.ExecutorType,
 		deps.EncodingContext,

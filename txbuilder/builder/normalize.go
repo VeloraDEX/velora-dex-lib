@@ -32,6 +32,11 @@ func normalizeBuildRequest(req BuildRequest) BuildRequest {
 			swap.DestToken = normalizeAddress(swap.DestToken)
 		}
 	}
+	for swapIndex := range req.PriceRoute.MergedSwaps {
+		swap := &req.PriceRoute.MergedSwaps[swapIndex]
+		swap.SrcToken = normalizeAddress(swap.SrcToken)
+		swap.DestToken = normalizeAddress(swap.DestToken)
+	}
 
 	req.UserAddress = normalizeAddress(req.UserAddress)
 	req.ReferrerAddress = normalizeAddressPtr(req.ReferrerAddress)

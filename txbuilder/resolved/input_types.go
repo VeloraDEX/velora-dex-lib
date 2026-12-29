@@ -4,6 +4,11 @@ import "encoding/json"
 
 type RoutePlan struct {
 	Routes []RoutePlanRoute `json:"routes"`
+
+	// MergedSwaps holds the swaps several routes share, each with the amounts
+	// of all those routes summed. A route refers to one by trading the same
+	// token pair with IsMergedSwap set. See BuildEncodingRoutes.
+	MergedSwaps []RoutePlanSwap `json:"mergedSwaps,omitempty"`
 }
 
 type RoutePlanRoute struct {
@@ -17,6 +22,10 @@ type RoutePlanSwap struct {
 	SrcAmount     DecimalString           `json:"srcAmount"`
 	DestAmount    DecimalString           `json:"destAmount"`
 	SwapExchanges []RoutePlanSwapExchange `json:"swapExchanges"`
+
+	// IsMergedSwap marks a swap pricing merged across routes: it is executed
+	// once for all of them, from RoutePlan.MergedSwaps.
+	IsMergedSwap bool `json:"isMergedSwap,omitempty"`
 }
 
 type RoutePlanSwapExchange struct {

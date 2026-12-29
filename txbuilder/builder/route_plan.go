@@ -33,7 +33,66 @@ func BuildRoutePlan(priceRoute PriceRoute) (resolved.RoutePlan, error) {
 		}
 	}
 
-	return resolved.RoutePlan{Routes: routes}, nil
+	mergedSwaps := make([]resolved.RoutePlanSwap, len(priceRoute.MergedSwaps))
+	for swapIndex, swap := range priceRoute.MergedSwaps {
+		routePlanSwap, err := buildRoutePlanSwap(swap)
+		if err != nil {
+			return resolved.RoutePlan{}, fmt.Errorf("priceRoute.mergedSwaps[%d]: %w", swapIndex, err)
+		}
+		mergedSwaps[swapIndex] = routePlanSwap
+	}
+	if len(mergedSwaps) == 0 {
+		mergedSwaps = nil
+	}
+
+	return resolved.RoutePlan{Routes: routes, MergedSwaps: mergedSwaps}, nil
+}
+
+// encodedExchange is one exchange the encoder emits, with the price-route
+// swap it comes from: the route's own swap, or the merged one when the swap
+// is shared by several routes.
+type encodedExchange struct {
+	routeIndex        int
+	swapIndex         int
+	swapExchangeIndex int
+	swap              PriceRouteSwap
+	swapExchange      PriceRouteSwapExchange
+}
+
+func (exchange encodedExchange) key() string {
+	return resolved.RoutePositionKey(exchange.routeIndex, exchange.swapIndex, exchange.swapExchangeIndex)
+}
+
+// encodedExchangesOf lists every exchange of a route in encoding order. What
+// is built per exchange — a resolved leg, an approval — has to follow the
+// encoder, not BestRoute, once swaps are merged.
+func encodedExchangesOf(priceRoute PriceRoute, routePlan resolved.RoutePlan) ([]encodedExchange, error) {
+	routes, err := resolved.BuildEncodingRoutes(routePlan)
+	if err != nil {
+		return nil, err
+	}
+
+	var exchanges []encodedExchange
+	for _, route := range routes {
+		for _, sequence := range route.Sequences() {
+			for _, encodingSwap := range sequence.Swaps {
+				swap := priceRoute.BestRoute[encodingSwap.RouteIndex].Swaps[encodingSwap.SwapIndex]
+				if encodingSwap.MergedSwapIndex >= 0 {
+					swap = priceRoute.MergedSwaps[encodingSwap.MergedSwapIndex]
+				}
+				for swapExchangeIndex, swapExchange := range swap.SwapExchanges {
+					exchanges = append(exchanges, encodedExchange{
+						routeIndex:        encodingSwap.RouteIndex,
+						swapIndex:         encodingSwap.SwapIndex,
+						swapExchangeIndex: swapExchangeIndex,
+						swap:              swap,
+						swapExchange:      swapExchange,
+					})
+				}
+			}
+		}
+	}
+	return exchanges, nil
 }
 
 func WalkRoutePlan(routePlan resolved.RoutePlan) []RoutePlanExchange {
@@ -75,6 +134,7 @@ func buildRoutePlanSwap(swap PriceRouteSwap) (resolved.RoutePlanSwap, error) {
 		SrcAmount:     srcAmount,
 		DestAmount:    destAmount,
 		SwapExchanges: swapExchanges,
+		IsMergedSwap:  swap.IsMergedSwap,
 	}, nil
 }
 
