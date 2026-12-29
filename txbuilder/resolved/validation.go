@@ -64,6 +64,11 @@ func IsSupportedExecutorType(executorType ExecutorType) bool {
 		executorType == ExecutorWETH
 }
 
+func IsProContractMethod(contractMethod string) bool {
+	return contractMethod == ContractMethodSwapExactAmountInPro ||
+		contractMethod == ContractMethodSwapExactAmountOutPro
+}
+
 func IsGenericContractMethod(contractMethod string) bool {
 	return contractMethod == ContractMethodSwapExactAmountIn ||
 		contractMethod == ContractMethodSwapExactAmountOut ||

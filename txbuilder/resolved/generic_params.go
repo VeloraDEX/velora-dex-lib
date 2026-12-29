@@ -10,7 +10,7 @@ func BuildGenericSwapParams(input BuildInput, fee FeeInput, bytecode string) ([]
 		)
 	}
 
-	partnerAndFee, err := BuildFeesV6(fee)
+	partnerAndFee, err := BuildFeesV6(fee, input.ContractMethod)
 	if err != nil {
 		return nil, err
 	}

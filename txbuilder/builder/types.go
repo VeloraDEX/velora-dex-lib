@@ -28,6 +28,7 @@ type BuildRequest struct {
 	IsCapSurplus         *bool                   `json:"isCapSurplus,omitempty"`
 	IsSurplusToUser      bool                    `json:"isSurplusToUser"`
 	IsDirectFeeTransfer  bool                    `json:"isDirectFeeTransfer"`
+	PartnerShare         *resolved.DecimalString `json:"partnerShare,omitempty"` // Pro methods only: partner share of the fixed fee, whole percent 0-100; nil keeps the contract default
 	GasPrice             *resolved.DecimalString `json:"gasPrice,omitempty"`
 	MaxFeePerGas         *resolved.DecimalString `json:"maxFeePerGas,omitempty"`
 	MaxPriorityFeePerGas *resolved.DecimalString `json:"maxPriorityFeePerGas,omitempty"`

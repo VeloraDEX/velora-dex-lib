@@ -16,7 +16,12 @@ type feePackParams struct {
 	isDirectFeeTransfer bool
 	isReferral          bool
 	isSkipBlacklist     bool
+	// partnerShare is the partner's share of the fixed fee as a whole percent,
+	// nil when the contract default split applies
+	partnerShare *big.Int
 }
+
+const maxPartnerSharePercent = 100
 
 func ParseFeeInput(input BuildInput) (FeeInput, error) {
 	var fee *FeeInput
@@ -32,7 +37,10 @@ func ParseFeeInput(input BuildInput) (FeeInput, error) {
 	return *fee, nil
 }
 
-func BuildFeesV6(fee FeeInput) (*big.Int, error) {
+// BuildFeesV6 packs the partnerAndFee argument of the Augustus V6 swap methods.
+// fee.PartnerShare is encoded only for the Pro contract methods and ignored for
+// every other method.
+func BuildFeesV6(fee FeeInput, contractMethod string) (*big.Int, error) {
 	if fee.ReferrerAddress != nil {
 		return packPartnerAndFeeData(feePackParams{
 			partner:             *fee.ReferrerAddress,
@@ -46,6 +54,15 @@ func BuildFeesV6(fee FeeInput) (*big.Int, error) {
 		})
 	}
 
+	var partnerShare *big.Int
+	if fee.PartnerShare != nil && IsProContractMethod(contractMethod) {
+		share, err := parsePartnerShare(*fee.PartnerShare)
+		if err != nil {
+			return nil, err
+		}
+		partnerShare = share
+	}
+
 	return packPartnerAndFeeData(feePackParams{
 		partner:             fee.PartnerAddress,
 		feePercent:          fee.PartnerFeePercent,
@@ -55,6 +72,7 @@ func BuildFeesV6(fee FeeInput) (*big.Int, error) {
 		isDirectFeeTransfer: fee.IsDirectFeeTransfer,
 		isReferral:          false,
 		isSkipBlacklist:     fee.IsSkipBlacklist,
+		partnerShare:        partnerShare,
 	})
 }
 
@@ -102,8 +120,28 @@ func packPartnerAndFeeData(params feePackParams) (*big.Int, error) {
 	if params.isSurplusToUser {
 		flagBits.Or(flagBits, oneShifted(90))
 	}
+	// Pro methods only: bit 89 enables the custom fixed fee split and
+	// bits 16-22 carry the partner share as a whole percent
+	if params.partnerShare != nil {
+		flagBits.Or(flagBits, oneShifted(89))
+		flagBits.Or(flagBits, new(big.Int).Lsh(params.partnerShare, 16))
+	}
 
 	return partnerBits.Or(partnerBits, flagBits), nil
+}
+
+func parsePartnerShare(value DecimalString) (*big.Int, error) {
+	if err := assertDecimalAmountString(value, "fee.partnerShare"); err != nil {
+		return nil, err
+	}
+	share, err := parseDecimalBigInt(value, "fee.partnerShare")
+	if err != nil {
+		return nil, err
+	}
+	if share.Cmp(big.NewInt(maxPartnerSharePercent)) > 0 {
+		return nil, fmt.Errorf("fee.partnerShare must be a whole percent between 0 and %d: %s", maxPartnerSharePercent, value)
+	}
+	return share, nil
 }
 
 func parseDecimalBigInt(value DecimalString, field string) (*big.Int, error) {
